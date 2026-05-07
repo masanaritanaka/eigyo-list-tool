@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>営業リスト作成ツール</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.datatables.net/2.0.3/css/dataTables.bootstrap5.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <style>
+    body { background: #f4f6fb; }
+    .header-bar {
+      background: linear-gradient(135deg, #1a56db 0%, #0ea5e9 100%);
+      color: #fff;
+      padding: 1.5rem 2rem;
+      border-radius: 0 0 1.5rem 1.5rem;
+      margin-bottom: 2rem;
+      box-shadow: 0 4px 16px rgba(26,86,219,.15);
+    }
+    .filter-card {
+      background: #fff;
+      border-radius: 1rem;
+      box-shadow: 0 2px 12px rgba(0,0,0,.07);
+      padding: 1.5rem 2rem;
+      margin-bottom: 1.5rem;
+    }
+    .result-card {
+      background: #fff;
+      border-radius: 1rem;
+      box-shadow: 0 2px 12px rgba(0,0,0,.07);
+      padding: 1.5rem 2rem;
+    }
+    .badge-count {
+      background: #1a56db;
+      color: #fff;
+      font-size: .9rem;
+      padding: .35em .75em;
+      border-radius: 2rem;
+    }
+    #loadingSpinner { display: none; }
+    .table th { white-space: nowrap; }
+    .table td { white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+    .table td[data-col="desc"] { max-width: 280px; }
+    .form-label { font-weight: 600; font-size: .88rem; color: #374151; }
+    .btn-search { min-width: 140px; }
+    .empty-state { text-align: center; padding: 3rem 0; color: #9ca3af; }
+    .empty-state i { font-size: 3rem; margin-bottom: 1rem; }
+    .fav-btn { background: none; border: none; cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 0; }
+    .fav-btn.active { color: #f59e0b; }
+    .fav-btn:not(.active) { color: #d1d5db; }
+    .stat-badge {
+      background: #f0f4ff; border: 1px solid #c7d7ff;
+      border-radius: .5rem; padding: .3rem .75rem; font-size: .82rem;
+    }
+    .stat-badge strong { color: #1a56db; }
+    .stat-badge.email strong { color: #059669; }
+    .capital-range-sep { align-self: center; color: #6b7280; font-size: .85rem; padding: 0 .25rem; }
+
+    /* ── 列リサイザー ── */
+    #resultTable thead th { position: relative; }
+    .col-resizer {
+      position: absolute;
+      right: -3px;
+      top: 0;
+      height: 100%;
+      width: 7px;
+      cursor: col-resize;
+      z-index: 10;
+      user-select: none;
+      border-right: 2px solid transparent;
+      transition: border-color .15s;
+    }
+    .col-resizer:hover, .col-resizer.is-dragging {
+      border-right-color: #2563eb;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Leaflet.js (地図表示: OSM + Nominatim、APIキー不要) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+<div class="header-bar">
+  <div class="container-fluid">
+    <h1 class="fs-4 mb-0 fw-bold"><i class="bi bi-building me-2"></i>営業リスト作成ツール</h1>
+    <div class="small mt-1 opacity-75">gBizINFO（経済産業省）の法人情報データベースを使用</div>
+  </div>
+</div>
+
+<div class="container-fluid px-4">
+
+  <!-- フィルター -->
+  <div class="filter-card">
+    <h5 class="mb-3 fw-bold text-primary"><i class="bi bi-funnel me-1"></i>絞り込み条件</h5>
+    <div class="row g-3">
+      <div class="col-md-3 col-sm-6">
+        <label class="form-label">業種</label>
+        <select id="sel-industry" class="form-select form-select-sm" onchange="onIndustryChange()">
+          {% for code, name in industry_codes.items() %}
+          <option value="{{ code }}">{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3 col-sm-6">
+        <label class="form-label">業態</label>
+        <select id="sel-biz-type" class="form-select form-select-sm">
+          {% for bt in business_types %}
+          <option value="{{ bt }}">{{ bt if bt else 'すべての業態' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3 col-sm-6">
+        <label class="form-label">エリア（都道府県）</label>
+        <select id="sel-area" class="form-select form-select-sm">
+          {% for pref in prefectures %}
+          <option value="{{ pref.code }}">{{ pref.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3 col-sm-6">
+        <label class="form-label">キーワード（会社名・任意）</label>
+        <select id="inp-keyword" class="form-select form-select-sm mb-1">
+          <option value="">-- 選択なし --</option>
+          <option value="株式会社">株式会社</option>
+          <option value="有限会社">有限会社</option>
+          <option value="合同会社">合同会社</option>
+          <option value="医療法人">医療法人</option>
+          <option value="社会福祉法人">社会福祉法人</option>
+          <option value="学校法人">学校法人</option>
+          <option value="商事">商事</option>
+          <option value="建設">建設</option>
+          <option value="工業">工業</option>
+          <option value="製作所">製作所</option>
+          <option value="電気">電気</option>
+          <option value="システム">システム</option>
+          <option value="サービス">サービス</option>
+          <option value="ホールディングス">ホールディングス</option>
+          <option value="不動産">不動産</option>
+          <option value="物産">物産</option>
+          <option value="興業">興業</option>
+          <option value="技研">技研</option>
+          <option value="設計">設計</option>
+          <option value="製薬">製薬</option>
+          <option value="印刷">印刷</option>
+          <option value="食品">食品</option>
+          <option value="運輸">運輸</option>
+          <option value="物流">物流</option>
+          <option value="コンサルティング">コンサルティング</option>
+          <option value="観光">観光</option>
+          <option value="農業">農業</option>
+        </select>
+        <input type="text" id="inp-keyword-free" class="form-control form-control-sm" placeholder="フリーキーワード（任意・上書き）" />
+      </div>
+      <!-- 資本金 下限/上限 -->
+      <div class="col-md-4 col-sm-6">
+        <label class="form-label">資本金</label>
+        <div class="d-flex align-items-center gap-1">
+          <select id="sel-capital-from" class="form-select form-select-sm">
+            {% for r in capital_ranges_from %}
+            <option value="{{ r.value }}">{{ r.label }}</option>
+            {% endfor %}
+          </select>
+          <span class="capital-range-sep">〜</span>
+          <select id="sel-capital-to" class="form-select form-select-sm">
+            {% for r in capital_ranges_to %}
+            <option value="{{ r.value }}">{{ r.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="col-md-4 d-flex align-items-end gap-2 flex-wrap">
+        <button id="btn-search" class="btn btn-primary btn-search btn-sm" onclick="doSearch()">
+          <i class="bi bi-search me-1"></i>検索
+        </button>
+        <button id="btn-clear" class="btn btn-outline-secondary btn-sm" onclick="clearFilters()">
+          <i class="bi bi-x-circle me-1"></i>クリア
+        </button>
+        <div class="form-check mb-0 ms-1">
+          <input class="form-check-input" type="checkbox" id="chk-exclude-public" checked>
+          <label class="form-check-label" for="chk-exclude-public" style="font-size:.85rem;font-weight:600;color:#374151">
+            公的機関を除外
+          </label>
+        </div>
+        <div class="form-check mb-0 ms-1">
+          <input class="form-check-input" type="checkbox" id="chk-exclude-no-capital">
+          <label class="form-check-label" for="chk-exclude-no-capital" style="font-size:.85rem;font-weight:600;color:#374151">
+            資本金不明を除外
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 結果 -->
+  <div class="result-card">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div>
+        <h5 class="fw-bold mb-0 d-inline">検索結果</h5>
+        <span id="result-count" class="badge-count ms-2" style="display:none"></span>
+      </div>
+      <div class="d-flex gap-2 flex-wrap align-items-center">
+        <span id="stat-phone" class="stat-badge d-none"><i class="bi bi-telephone me-1"></i>電話: <strong id="phoneCount">0</strong>件</span>
+        <span id="stat-email" class="stat-badge email d-none"><i class="bi bi-envelope me-1"></i>メール: <strong id="emailCount">0</strong>件</span>
+        <button id="btn-enrich" class="btn btn-warning btn-sm d-none" onclick="doEnrich()">
+          <i class="bi bi-magic me-1"></i>連絡先を自動取得
+        </button>
+        <button id="btn-map-all" class="btn btn-outline-primary btn-sm d-none" onclick="openBulkMap()">
+          <i class="bi bi-map me-1"></i>地図で一覧
+        </button>
+        <button id="btn-fav-only" class="btn btn-outline-warning btn-sm d-none" onclick="toggleFavFilter()">
+          <i class="bi bi-star me-1"></i>お気に入りのみ
+        </button>
+        <button id="btn-fav-pin" class="btn btn-warning btn-sm d-none" onclick="toggleFavPin()" title="ONにすると他の列でソートしても★が常に最上位に固定されます">
+          <i class="bi bi-pin-angle-fill me-1"></i>★優先固定: ON
+        </button>
+        <button id="btn-download" class="btn btn-success btn-sm d-none" onclick="downloadCSV()">
+          <i class="bi bi-download me-1"></i>CSVダウンロード
+        </button>
+      </div>
+    </div>
+
+    <!-- ローディング -->
+    <div id="loadingSpinner" class="text-center py-4">
+      <div class="spinner-border text-primary" role="status"></div>
+      <div class="mt-2 text-muted" id="loadingMsg">検索中...</div>
+    </div>
+
+    <!-- 連絡先取得UI -->
+    <div id="enrichPanel" class="d-none mb-3">
+      <div class="card border-warning">
+        <div class="card-header bg-warning bg-opacity-10 d-flex justify-content-between align-items-center py-2">
+          <span class="fw-bold"><i class="bi bi-magic me-1"></i>連絡先自動取得</span>
+          <span id="enrichSummary" class="small text-muted"></span>
+        </div>
+        <div class="card-body py-2">
+          <div class="mb-2">
+            <div class="d-flex justify-content-between small text-muted mb-1">
+              <span id="enrichProgressLabel">処理中...</span>
+              <span id="enrichProgressCount">0 / 0</span>
+            </div>
+            <div class="progress" style="height:18px;">
+              <div id="enrichProgressBar"
+                class="progress-bar progress-bar-striped progress-bar-animated bg-warning"
+                role="progressbar" style="width:0%">0%</div>
+            </div>
+          </div>
+          <div id="enrichLog" style="max-height:200px;overflow-y:auto;font-size:.82rem;">
+            <table class="table table-sm table-borderless mb-0">
+              <tbody id="enrichLogBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- エラー -->
+    <div id="errorMsg" class="alert alert-danger d-none" role="alert"></div>
+
+    <!-- 空状態 -->
+    <div id="emptyState" class="empty-state">
+      <i class="bi bi-search d-block"></i>
+      <div>条件を設定して検索ボタンを押してください</div>
+    </div>
+
+    <!-- テーブル -->
+    <div id="tableWrapper" class="d-none table-responsive">
+      <table id="resultTable" class="table table-hover table-bordered table-sm w-100">
+        <thead class="table-primary">
+          <tr>
+            <th style="width:36px">☆</th>
+            <th>#</th>
+            <th>会社名</th>
+            <th>事業概要</th>
+            <th>採用状況</th>
+            <th>SNS</th>
+            <th>電話番号</th>
+            <th>メールアドレス</th>
+            <th>WebサイトURL</th>
+            <th>Googleマップ</th>
+            <th>代表者名</th>
+            <th>業種</th>
+            <th>都道府県</th>
+            <th>住所</th>
+            <th>資本金</th>
+            <th>従業員数</th>
+            <th>設立年月日</th>
+            <th>法人番号</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<!-- 一括マップモーダル -->
+<div class="modal fade" id="mapModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h5 class="modal-title fw-bold"><i class="bi bi-map me-2"></i>一括マップ表示</h5>
+        <div class="ms-auto me-3 small text-muted" id="mapStatus"></div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-0">
+        <div id="bulkMap" style="height:600px;width:100%;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/2.0.3/js/dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/2.0.3/js/dataTables.bootstrap5.min.js"></script>
+
+<script>
+  let resultData = [];
+  let dtInstance = null;
+  let favFilterActive = false;
+  let favPinned = true;       // ★優先固定: デフォルトON
+  let bulkMapInstance = null;
+
+  // ---- メール取得元ラベル・信頼度カラー ----
+  const EMAIL_SRC_LABEL = {
+    contact_page: 'Contact', ir_page: 'IR', recruit_page: 'Recruit',
+    company_page: '概要', main_page: 'Top', pdf: 'PDF', guessed: '推定',
+  };
+  const EMAIL_CONF_COLOR = { high: '#16a34a', medium: '#d97706', low: '#9ca3af' };
+
+  /**
+   * EmailResult 配列から電話番号セル用 HTML を生成する。
+   * - 実取得メール: カラーバッジ（取得元・信頼度）+ suspicious ⚠ + 件数
+   * - 推定候補のみ: グレーイタリック表示
+   */
+  function renderEmailCell(emailsDetail) {
+    if (!emailsDetail || emailsDetail.length === 0) return '';
+    const real    = emailsDetail.filter(e => e.source !== 'guessed');
+    const guessed = emailsDetail.filter(e => e.source === 'guessed');
+    const primary = real[0];
+
+    const tooltipLines = emailsDetail.map(e => {
+      const sl  = EMAIL_SRC_LABEL[e.source] || e.source;
+      const cfm = { high: '✓高', medium: '△中', low: '推定' }[e.confidence] || e.confidence;
+      return `${e.address}  [${sl}/${cfm}${e.suspicious ? '/⚠' : ''}]`;
+    }).join('\n');
+
+    if (primary) {
+      const sl    = EMAIL_SRC_LABEL[primary.source] || primary.source;
+      const color = EMAIL_CONF_COLOR[primary.confidence] || '#9ca3af';
+      const susp  = primary.suspicious
+        ? ` <span title="メールとサイトのドメインが異なります（IR委託先・グループ会社の可能性あり）" style="color:#f59e0b;cursor:help">⚠</span>`
+        : '';
+      const badge = `<span style="font-size:.6rem;background:${color};color:#fff;border-radius:3px;padding:0 4px;margin-left:3px;vertical-align:middle;line-height:1.7">${sl}</span>`;
+      const more  = real.length > 1
+        ? `<span class="text-muted ms-1" style="font-size:.7rem;cursor:help" title="${esc(tooltipLines)}">+${real.length - 1}件</span>` : '';
+      return `<a href="mailto:${esc(primary.address)}" title="${esc(tooltipLines)}" style="font-size:.85rem">${esc(primary.address)}</a>${susp}${badge}${more}`;
+    }
+    if (guessed.length > 0) {
+      const tipText = '推定候補（実際のメールは未取得）\n' + guessed.map(e => e.address).join('\n');
+      return `<span class="text-muted fst-italic" style="font-size:.82rem;cursor:help" title="${esc(tipText)}">推定 ${guessed.length}件…</span>`;
+    }
+    return '';
+  }
+
+  // お気に入りをlocalStorageから復元
+  let favorites = new Set(JSON.parse(localStorage.getItem('eigyo_favorites') || '[]'));
+
+  function saveFavorites() {
+    localStorage.setItem('eigyo_favorites', JSON.stringify([...favorites]));
+  }
+
+  function toggleFav(btn) {
+    const cn = btn.dataset.cn;
+    const td = btn.closest('td');
+    if (favorites.has(cn)) {
+      favorites.delete(cn);
+      btn.textContent = '☆';
+      btn.classList.remove('active');
+      btn.closest('tr').classList.remove('table-warning');
+      td.setAttribute('data-order', '1');
+    } else {
+      favorites.add(cn);
+      btn.textContent = '★';
+      btn.classList.add('active');
+      btn.closest('tr').classList.add('table-warning');
+      td.setAttribute('data-order', '0');
+    }
+    saveFavorites();
+  }
+
+  function toggleFavFilter() {
+    favFilterActive = !favFilterActive;
+    const btn = document.getElementById('btn-fav-only');
+    btn.classList.toggle('btn-outline-warning', !favFilterActive);
+    btn.classList.toggle('btn-warning', favFilterActive);
+    document.querySelectorAll('#resultTable tbody tr').forEach(tr => {
+      const favBtn = tr.querySelector('.fav-btn');
+      if (favFilterActive && favBtn && !favorites.has(favBtn.dataset.cn)) {
+        tr.style.display = 'none';
+      } else {
+        tr.style.display = '';
+      }
+    });
+  }
+
+  function showLoading(show) {
+    document.getElementById('loadingSpinner').style.display = show ? 'block' : 'none';
+    document.getElementById('btn-search').disabled = show;
+  }
+
+  function showError(msg) {
+    const el = document.getElementById('errorMsg');
+    el.textContent = msg;
+    el.classList.remove('d-none');
+  }
+
+  function hideError() {
+    document.getElementById('errorMsg').classList.add('d-none');
+  }
+
+  function doSearch() {
+    hideError();
+    document.getElementById('emptyState').style.display = 'none';
+    document.getElementById('tableWrapper').classList.add('d-none');
+    document.getElementById('btn-download').classList.add('d-none');
+    document.getElementById('result-count').style.display = 'none';
+
+    // フリーキーワードが入力されていればそちらを優先
+    const freeKw = document.getElementById('inp-keyword-free').value.trim();
+    const selKw  = document.getElementById('inp-keyword').value.trim();
+    const keyword = freeKw || selKw;
+
+    // 資本金バリデーション
+    const capFrom = document.getElementById('sel-capital-from').value;
+    const capTo   = document.getElementById('sel-capital-to').value;
+    if (capFrom && capTo && parseInt(capFrom) > parseInt(capTo)) {
+      showError('資本金の下限が上限を超えています。設定を確認してください。');
+      return;
+    }
+
+    const payload = {
+      industry:       document.getElementById('sel-industry').value,
+      area:           document.getElementById('sel-area').value,
+      capital_from:   capFrom,
+      capital_to:     capTo,
+      keyword,
+      exclude_public: document.getElementById('chk-exclude-public').checked,
+      exclude_no_capital: document.getElementById('chk-exclude-no-capital').checked,
+    };
+
+    showLoading(true);
+
+    fetch('/api/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+      .then(r => r.json())
+      .then(res => {
+        showLoading(false);
+        if (!res.success) {
+          showError(res.error || '検索に失敗しました');
+          document.getElementById('emptyState').style.display = 'block';
+          return;
+        }
+        resultData = res.data;
+        renderTable(resultData, res.total);
+        if (resultData.length > 0) doEnrich();
+      })
+      .catch(err => {
+        showLoading(false);
+        showError('通信エラーが発生しました: ' + err.message);
+        document.getElementById('emptyState').style.display = 'block';
+      });
+  }
+
+  function renderTable(data, total) {
+    const tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+
+    if (!data || data.length === 0) {
+      document.getElementById('emptyState').style.display = 'block';
+      document.getElementById('emptyState').innerHTML =
+        '<i class="bi bi-inbox d-block" style="font-size:3rem;color:#9ca3af"></i>' +
+        '<div style="color:#9ca3af">該当する企業が見つかりませんでした</div>';
+      return;
+    }
+
+    data.forEach((company, i) => {
+      const tr = document.createElement('tr');
+      tr.dataset.idx = i;
+      const cn           = company['法人番号'] || '';
+      const phone        = company['電話番号'] || '';
+      const email        = company['メールアドレス'] || '';
+      const emailsDetail = company['_emails_detail'] || [];
+      const url          = company['WebサイトURL'] || '';
+      const desc      = company['事業概要'] || '';
+      const capRaw    = company['_capital_raw'] || 0;
+      const capStr    = company['資本金'] || '';
+      const recruit   = company['採用情報'] || '';
+      const recruitUrl= company['採用ページURL'] || '';
+      const twUrl     = company['SNS_Twitter']   || '';
+      const fbUrl     = company['SNS_Facebook']  || '';
+      const igUrl     = company['SNS_Instagram'] || '';
+      const tkUrl     = company['SNS_TikTok']    || '';
+      const lineUrl   = company['SNS_Line']      || '';
+      const isFav     = favorites.has(cn);
+      // 従業員数: カンマ除去して数値ソート用
+      const empRaw    = parseInt((company['従業員数'] || '').replace(/,/g, '')) || 0;
+      if (isFav) tr.classList.add('table-warning');
+
+      const recruitBadge = recruit
+        ? `<a href="${recruitUrl ? esc(recruitUrl) : '#'}" target="_blank" class="badge bg-success text-decoration-none">採用中</a>`
+        : '<span class="text-muted small">―</span>';
+
+      const snsIcons = [
+        twUrl   ? `<a href="${esc(twUrl)}"   target="_blank" class="text-dark me-1"    title="X(Twitter)"><i class="bi bi-twitter-x"></i></a>` : '',
+        fbUrl   ? `<a href="${esc(fbUrl)}"   target="_blank" class="text-primary me-1" title="Facebook"><i class="bi bi-facebook"></i></a>` : '',
+        igUrl   ? `<a href="${esc(igUrl)}"   target="_blank" class="me-1"              title="Instagram" style="color:#e1306c"><i class="bi bi-instagram"></i></a>` : '',
+        tkUrl   ? `<a href="${esc(tkUrl)}"   target="_blank" class="text-dark me-1"    title="TikTok"><i class="bi bi-tiktok"></i></a>` : '',
+        lineUrl ? `<a href="${esc(lineUrl)}" target="_blank" class="me-1"              title="LINE" style="color:#06C755"><i class="bi bi-chat-fill"></i></a>` : '',
+      ].join('');
+
+      // 列順: ☆ 会社名 事業概要 採用 SNS 電話 メール URL MAP 代表者 業種 都道府県 住所 資本金 従業員 設立 法人番号
+      tr.innerHTML = `
+        <td data-order="${isFav ? '0' : '1'}"><button class="fav-btn${isFav ? ' active' : ''}" data-cn="${esc(cn)}" onclick="toggleFav(this)">${isFav ? '★' : '☆'}</button></td>
+        <td>${i + 1}</td>
+        <td data-order="${sv(company['会社名'])}" title="${esc(company['会社名'])}">${esc(company['会社名'])}</td>
+        <td data-order="${sv(desc)}" data-col="desc" title="${esc(desc)}">${esc(desc)}</td>
+        <td data-order="${recruit ? '0' : '1'}" data-col="recruit" class="text-center">${recruitBadge}</td>
+        <td data-col="sns">${snsIcons || '<span class="text-muted small">―</span>'}</td>
+        <td data-order="${sv(phone)}" data-col="phone">${phone ? `<a href="tel:${esc(phone)}">${esc(phone)}</a>` : ''}</td>
+        <td data-order="${sv(email)}" data-col="email">${emailsDetail.length > 0 ? renderEmailCell(emailsDetail) : (email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : '')}</td>
+        <td data-order="${sv(url)}" data-col="url">${url ? `<a href="${esc(url)}" target="_blank">${esc(url)}</a>` : ''}</td>
+        <td data-col="maps">${mapsLink(company['住所'], company['_maps_url'] || '')}</td>
+        <td data-order="${sv(company['代表者名'])}">${esc(company['代表者名'])}</td>
+        <td data-order="${sv(company['業種'])}">${esc(company['業種'])}</td>
+        <td data-order="${sv(company['都道府県'])}">${esc(company['都道府県'])}</td>
+        <td data-order="${sv(company['住所'])}" title="${esc(company['住所'])}">${esc(company['住所'])}</td>
+        <td data-order="${capRaw}" data-col="capital" class="text-end">${esc(capStr)}</td>
+        <td data-order="${empRaw}" class="text-end">${esc(company['従業員数'])}</td>
+        <td data-order="${sv(company['設立年月日'])}">${esc(company['設立年月日'])}</td>
+        <td data-order="${sv(cn)}">${esc(cn)}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    if (dtInstance) dtInstance.destroy();
+    initDataTable();
+
+    document.getElementById('btn-fav-pin').classList.remove('d-none');
+
+    const countEl = document.getElementById('result-count');
+    countEl.textContent = `${data.length} 件表示 / 総件数 ${total}`;
+    countEl.style.display = 'inline-block';
+
+    document.getElementById('tableWrapper').classList.remove('d-none');
+    document.getElementById('btn-download').classList.remove('d-none');
+    document.getElementById('btn-enrich').classList.remove('d-none');
+    document.getElementById('btn-fav-only').classList.remove('d-none');
+    document.getElementById('btn-map-all').classList.remove('d-none');
+  }
+
+  // 住所のみでマップリンクを生成（会社名を除外して検索精度向上）
+  function mapsLink(address, directUrl) {
+    if (directUrl) {
+      return `<a href="${esc(directUrl)}" target="_blank" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size:.75rem"><i class="bi bi-geo-alt"></i> MAP</a>`;
+    }
+    const q = encodeURIComponent((address || '').trim());
+    if (!q) return '';
+    return `<a href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size:.75rem"><i class="bi bi-geo-alt"></i> MAP</a>`;
+  }
+
+  function esc(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ソート用: 空文字は \uFFFF にして常に末尾へ
+  function sv(str) {
+    const s = String(str || '').trim();
+    return s === '' ? '\uFFFF' : esc(s);
+  }
+
+  function downloadCSV() {
+    if (!resultData || resultData.length === 0) return;
+    const exportData = resultData.map(c => ({
+      ...Object.fromEntries(Object.entries(c).filter(([k]) => !k.startsWith('_'))),
+      'お気に入り': favorites.has(c['法人番号']) ? '★' : '',
+    }));
+    fetch('/api/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: exportData }),
+    })
+      .then(res => res.blob())
+      .then(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = '営業リスト.csv'; a.click();
+        URL.revokeObjectURL(url);
+      })
+      .catch(err => showError('ダウンロードエラー: ' + err.message));
+  }
+
+  function doEnrich() {
+    if (!resultData || resultData.length === 0) return;
+
+    const total = resultData.length;
+    let doneCount = 0, successCount = 0, phoneCount = 0, emailCount = 0;
+
+    document.getElementById('btn-enrich').disabled = true;
+    document.getElementById('btn-download').disabled = true;
+    document.getElementById('enrichPanel').classList.remove('d-none');
+    document.getElementById('enrichLogBody').innerHTML = '';
+    document.getElementById('enrichSummary').textContent = '';
+    document.getElementById('stat-phone').classList.remove('d-none');
+    document.getElementById('stat-email').classList.remove('d-none');
+    document.getElementById('phoneCount').textContent = '0';
+    document.getElementById('emailCount').textContent = '0';
+    setProgress(0, total);
+
+    fetch('/api/enrich/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: resultData }),
+    })
+      .then(r => r.json())
+      .then(res => {
+        if (!res.success) { showError(res.error); return; }
+        const evtSource = new EventSource('/api/enrich/stream/' + res.job_id);
+
+        evtSource.onmessage = (e) => {
+          const msg = JSON.parse(e.data);
+
+          if (msg.error) {
+            evtSource.close();
+            showError('連絡先取得エラー: ' + msg.error);
+            resetEnrichButtons();
+            return;
+          }
+
+          if (msg.done) {
+            evtSource.close();
+            setProgress(total, total, true);
+            const failCount = total - successCount;
+            document.getElementById('enrichSummary').innerHTML =
+              `<span class="text-success fw-bold">✓ ${successCount}社取得</span>` +
+              (failCount > 0 ? ` <span class="text-muted">/ ${failCount}社未取得</span>` : '');
+            document.getElementById('enrichProgressLabel').textContent = '完了';
+            document.getElementById('btn-enrich').innerHTML = '<i class="bi bi-arrow-repeat me-1"></i>再取得';
+            resetEnrichButtons();
+            // 全ページ分のデータを resultData から再描画（ページ外の行はリアルタイム更新されないため）
+            renderTable(resultData, resultData.length);
+            return;
+          }
+
+          doneCount++;
+          if (msg.success) successCount++;
+          setProgress(doneCount, total);
+
+          if (msg.phone) {
+            phoneCount++;
+            document.getElementById('phoneCount').textContent = phoneCount;
+          }
+          if (msg.email) {
+            emailCount++;
+            document.getElementById('emailCount').textContent = emailCount;
+          }
+
+          const idx = msg.idx;
+          if (resultData[idx]) {
+            if (msg.phone)           resultData[idx]['電話番号'] = msg.phone;
+            if (msg.email)           resultData[idx]['メールアドレス'] = msg.email;
+          if (msg.emails_detail)  resultData[idx]['_emails_detail'] = msg.emails_detail;
+            if (msg.url)             resultData[idx]['WebサイトURL'] = msg.url;
+            if (msg.maps_url)        resultData[idx]['_maps_url'] = msg.maps_url;
+            if (msg.description)     resultData[idx]['事業概要'] = msg.description;
+            if (msg.capital_raw) {
+              resultData[idx]['_capital_raw'] = msg.capital_raw;
+              resultData[idx]['資本金'] = msg.capital_str;
+            }
+            if (msg.has_recruitment) resultData[idx]['採用情報'] = '採用中';
+            if (msg.recruit_url)     resultData[idx]['採用ページURL'] = msg.recruit_url;
+            if (msg.sns_twitter)   resultData[idx]['SNS_Twitter']   = msg.sns_twitter;
+            if (msg.sns_facebook)  resultData[idx]['SNS_Facebook']  = msg.sns_facebook;
+            if (msg.sns_instagram) resultData[idx]['SNS_Instagram'] = msg.sns_instagram;
+            if (msg.sns_tiktok)    resultData[idx]['SNS_TikTok']    = msg.sns_tiktok;
+            if (msg.sns_line)      resultData[idx]['SNS_Line']      = msg.sns_line;
+            if (msg.lat)             resultData[idx]['_lat'] = msg.lat;
+            if (msg.lng)             resultData[idx]['_lng'] = msg.lng;
+          }
+
+          const row = document.querySelector(`#resultTable tr[data-idx="${idx}"]`);
+          if (row) {
+            if (msg.phone) {
+              const c = row.querySelector('[data-col="phone"]');
+              c.setAttribute('data-order', msg.phone);
+              c.innerHTML = `<a href="tel:${esc(msg.phone)}">${esc(msg.phone)}</a>`;
+            }
+            if (msg.email || msg.emails_detail) {
+              const c = row.querySelector('[data-col="email"]');
+              c.setAttribute('data-order', msg.email || '');
+              const detail = resultData[idx]?.['_emails_detail'] || [];
+              c.innerHTML = detail.length > 0
+                ? renderEmailCell(detail)
+                : (msg.email ? `<a href="mailto:${esc(msg.email)}">${esc(msg.email)}</a>` : '');
+            }
+            if (msg.url) {
+              const c = row.querySelector('[data-col="url"]');
+              c.setAttribute('data-order', msg.url);
+              c.innerHTML = `<a href="${esc(msg.url)}" target="_blank">${esc(msg.url)}</a>`;
+            }
+            if (msg.maps_url) {
+              row.querySelector('[data-col="maps"]').innerHTML = mapsLink('', msg.maps_url);
+            }
+            if (msg.description) {
+              const c = row.querySelector('[data-col="desc"]');
+              c.setAttribute('data-order', msg.description);
+              c.title = msg.description;
+              c.textContent = msg.description;
+            }
+            if (msg.capital_str) {
+              const capCell = row.querySelector('[data-col="capital"]');
+              capCell.setAttribute('data-order', msg.capital_raw || 0);
+              capCell.textContent = msg.capital_str;
+            }
+            // 採用情報
+            const recruitCell = row.querySelector('[data-col="recruit"]');
+            if (recruitCell) {
+              if (msg.has_recruitment) {
+                const rUrl = msg.recruit_url || '#';
+                recruitCell.setAttribute('data-order', '0');
+                recruitCell.innerHTML = `<a href="${esc(rUrl)}" target="_blank" class="badge bg-success text-decoration-none">採用中</a>`;
+              } else if (!recruitCell.querySelector('.badge')) {
+                recruitCell.setAttribute('data-order', '1');
+                recruitCell.innerHTML = '<span class="text-muted small">―</span>';
+              }
+            }
+            // SNSアイコン
+            const snsCell = row.querySelector('[data-col="sns"]');
+            if (snsCell) {
+              const tw = msg.sns_twitter   || resultData[idx]?.['SNS_Twitter']   || '';
+              const fb = msg.sns_facebook  || resultData[idx]?.['SNS_Facebook']  || '';
+              const ig = msg.sns_instagram || resultData[idx]?.['SNS_Instagram'] || '';
+              const tk = msg.sns_tiktok    || resultData[idx]?.['SNS_TikTok']    || '';
+              const ln = msg.sns_line      || resultData[idx]?.['SNS_Line']      || '';
+              const icons = [
+                tw ? `<a href="${esc(tw)}" target="_blank" class="text-dark me-1"    title="X(Twitter)"><i class="bi bi-twitter-x"></i></a>` : '',
+                fb ? `<a href="${esc(fb)}" target="_blank" class="text-primary me-1" title="Facebook"><i class="bi bi-facebook"></i></a>` : '',
+                ig ? `<a href="${esc(ig)}" target="_blank" class="me-1"              title="Instagram" style="color:#e1306c"><i class="bi bi-instagram"></i></a>` : '',
+                tk ? `<a href="${esc(tk)}" target="_blank" class="text-dark me-1"    title="TikTok"><i class="bi bi-tiktok"></i></a>` : '',
+                ln ? `<a href="${esc(ln)}" target="_blank" class="me-1"              title="LINE" style="color:#06C755"><i class="bi bi-chat-fill"></i></a>` : '',
+              ].join('');
+              snsCell.innerHTML = icons || '<span class="text-muted small">―</span>';
+            }
+            // DataTables の内部キャッシュを DOM から再読み込み（ソート時にずれないよう同期）
+            if (dtInstance) dtInstance.row(row).invalidate('dom');
+            if (msg.success) {
+              row.classList.add('table-success');
+              setTimeout(() => row.classList.remove('table-success'), 2000);
+            }
+          }
+
+          const logRow = document.createElement('tr');
+          const icon = msg.success ? '<span class="text-success fw-bold">✓</span>' : '<span class="text-danger">✗</span>';
+          const firstEmail  = (msg.emails_detail || []).find(e => e.source !== 'guessed');
+          const emailSrcLbl = firstEmail ? (EMAIL_SRC_LABEL[firstEmail.source] || firstEmail.source) : '';
+          const emailSrcBadge = emailSrcLbl
+            ? `<span style="font-size:.6rem;background:${EMAIL_CONF_COLOR[firstEmail?.confidence]||'#9ca3af'};color:#fff;border-radius:3px;padding:0 4px;margin-left:3px">${emailSrcLbl}</span>`
+            : '';
+          const detail = msg.success
+            ? `<span class="text-muted">${esc(msg.phone)}${msg.email ? ' / ' + esc(msg.email) + emailSrcBadge : ''}</span>`
+            : '<span class="text-muted">未取得</span>';
+          const srcMap = { 'Maps': 'bg-primary', '検索': 'bg-secondary' };
+          const badge = msg.source ? `<span class="badge ${srcMap[msg.source] || 'bg-secondary'} ms-1" style="font-size:.7rem">${msg.source}</span>` : '';
+          logRow.innerHTML = `<td style="width:28px">${icon}</td><td>${esc(msg.name)}${badge}</td><td>${detail}</td>`;
+          document.getElementById('enrichLogBody').prepend(logRow);
+        };
+
+        evtSource.onerror = () => { evtSource.close(); resetEnrichButtons(); };
+      })
+      .catch(err => { showError('通信エラー: ' + err.message); resetEnrichButtons(); });
+  }
+
+  function setProgress(done, total, finished = false) {
+    const pct = total > 0 ? Math.round(done / total * 100) : 0;
+    const bar = document.getElementById('enrichProgressBar');
+    bar.style.width = pct + '%';
+    bar.textContent = pct + '%';
+    if (finished) {
+      bar.classList.remove('progress-bar-striped', 'progress-bar-animated', 'bg-warning');
+      bar.classList.add('bg-success');
+    }
+    document.getElementById('enrichProgressCount').textContent = `${done} / ${total}`;
+    if (!finished) {
+      document.getElementById('enrichProgressLabel').textContent = `処理中... (${done}社完了)`;
+    }
+  }
+
+  function resetEnrichButtons() {
+    document.getElementById('btn-enrich').disabled = false;
+    document.getElementById('btn-download').disabled = false;
+  }
+
+  // ---- 列リサイザー ----
+  function initColResizer() {
+    const ths = document.querySelectorAll('#resultTable thead th');
+    ths.forEach(th => {
+      // 既存のリサイザーを除去（再描画時の重複防止）
+      th.querySelector('.col-resizer')?.remove();
+      const resizer = document.createElement('div');
+      resizer.className = 'col-resizer';
+      th.appendChild(resizer);
+
+      let startX = 0, startW = 0;
+
+      resizer.addEventListener('mousedown', e => {
+        startX = e.pageX;
+        startW = th.offsetWidth;
+        resizer.classList.add('is-dragging');
+
+        function onMove(e) {
+          const w = Math.max(40, startW + e.pageX - startX);
+          th.style.width    = w + 'px';
+          th.style.minWidth = w + 'px';
+        }
+        function onUp() {
+          resizer.classList.remove('is-dragging');
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+        }
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+        e.preventDefault();
+      });
+    });
+  }
+
+  function initDataTable(preserveOrder) {
+    // 列インデックス: 0=☆ 1=# 2=会社名 3=事業概要 4=採用 5=SNS 6=電話 7=メール 8=URL 9=MAP 10=代表者 11=業種 12=都道府県 13=住所 14=資本金 15=従業員 16=設立 17=法人番号
+    const opts = {
+      pageLength: 25,
+      lengthMenu: [10, 25, 50],
+      language: {
+        lengthMenu: '表示件数 _MENU_ 件',
+        info: '_START_〜_END_ 件 / _TOTAL_ 件',
+        infoEmpty: '0件',
+        infoFiltered: '（全_MAX_件からフィルター）',
+        search: '表内検索：',
+        paginate: { first: '最初', last: '最後', next: '次', previous: '前' },
+        zeroRecords: '該当データなし',
+      },
+      columnDefs: [
+        { orderable: false, targets: [5, 9] },      // SNS, Googleマップ
+        { type: 'num', targets: [14, 15] },          // 資本金, 従業員数（数値ソート）
+        { type: 'string', targets: [6, 7, 17] },     // 電話番号, メール, 法人番号（先頭0保持）
+      ],
+      order: preserveOrder || [[0, 'asc']],
+    };
+    // ★優先固定: ON のとき他列ソート中も☆列(=0)が先頭に固定される
+    if (favPinned) {
+      opts.orderFixed = { pre: [[0, 'asc']] };
+    }
+    dtInstance = new DataTable('#resultTable', opts);
+    // DataTable 描画後にリサイザーを付与
+    dtInstance.on('draw', initColResizer);
+    initColResizer();
+  }
+
+  function toggleFavPin() {
+    favPinned = !favPinned;
+    const btn = document.getElementById('btn-fav-pin');
+    btn.classList.toggle('btn-warning', favPinned);
+    btn.classList.toggle('btn-outline-warning', !favPinned);
+    btn.innerHTML = favPinned
+      ? '<i class="bi bi-pin-angle-fill me-1"></i>★優先固定: ON'
+      : '<i class="bi bi-pin-angle me-1"></i>★優先固定: OFF';
+
+    if (dtInstance) {
+      const currentOrder = dtInstance.order();
+      dtInstance.destroy();
+      initDataTable(currentOrder);
+    }
+  }
+
+  // ---- 一括マップ (Leaflet.js + OpenStreetMap/Nominatim) ----
+  function openBulkMap() {
+    const modal = new bootstrap.Modal(document.getElementById('mapModal'));
+    modal.show();
+    // モーダルが表示されてからマップを初期化（サイズ確定後）
+    document.getElementById('mapModal').addEventListener('shown.bs.modal', _initBulkMap, { once: true });
+  }
+
+  function _addLeafletMarker(map, company, lat, lng, boundsArr) {
+    const phone = company['電話番号'] || '';
+    const url   = company['WebサイトURL'] || '';
+    const marker = L.marker([lat, lng]).addTo(map);
+    marker.bindPopup(
+      `<div style="font-size:13px;max-width:220px">` +
+      `<strong>${esc(company['会社名'])}</strong><br>` +
+      `<span style="color:#555">${esc(company['住所'])}</span>` +
+      (phone ? `<br><a href="tel:${esc(phone)}">${esc(phone)}</a>` : '') +
+      (url   ? `<br><a href="${esc(url)}" target="_blank">Webサイト</a>` : '') +
+      `</div>`
+    );
+    boundsArr.push([lat, lng]);
+    if (boundsArr.length > 1) map.fitBounds(boundsArr);
+  }
+
+  async function _geocodeNominatim(map, companies, boundsArr, startPlaced, total) {
+    let placed = startPlaced;
+    for (let i = 0; i < companies.length; i++) {
+      const company = companies[i];
+      try {
+        const r = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(company['住所'])}&limit=1&countrycodes=jp`,
+          { headers: { 'Accept-Language': 'ja,en' } }
+        );
+        const data = await r.json();
+        if (data && data[0]) {
+          _addLeafletMarker(map, company, parseFloat(data[0].lat), parseFloat(data[0].lon), boundsArr);
+        }
+      } catch (e) { /* ネットワークエラーは無視 */ }
+      placed++;
+      document.getElementById('mapStatus').textContent = `ピン留め中 ${placed} / ${total}`;
+      if (i < companies.length - 1) {
+        await new Promise(r => setTimeout(r, 1100)); // Nominatim rate limit: 1 req/sec
+      }
+    }
+    document.getElementById('mapStatus').textContent = `${total}社処理完了`;
+  }
+
+  function _initBulkMap() {
+    const mapEl = document.getElementById('bulkMap');
+
+    // 既存マップを破棄
+    if (bulkMapInstance) {
+      bulkMapInstance.remove();
+      bulkMapInstance = null;
+    }
+
+    const map = L.map(mapEl).setView([36.5, 137.0], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 18,
+    }).addTo(map);
+    bulkMapInstance = map;
+
+    const companies = resultData.filter(c => c['住所']);
+    const boundsArr = [];
+    let placed = 0;
+
+    document.getElementById('mapStatus').textContent = `ピン留め中 0 / ${companies.length}`;
+
+    // Google Places APIで取得済み座標を持つ企業はすぐにプロット
+    const withCoords    = companies.filter(c => c['_lat'] && c['_lng']);
+    const withoutCoords = companies.filter(c => !c['_lat'] || !c['_lng']);
+
+    withCoords.forEach(company => {
+      _addLeafletMarker(map, company, parseFloat(company['_lat']), parseFloat(company['_lng']), boundsArr);
+      placed++;
+    });
+    document.getElementById('mapStatus').textContent = `ピン留め中 ${placed} / ${companies.length}`;
+
+    // 座標未取得の企業は Nominatim でジオコーディング（1件/秒）
+    if (withoutCoords.length > 0) {
+      _geocodeNominatim(map, withoutCoords, boundsArr, placed, companies.length);
+    } else {
+      document.getElementById('mapStatus').textContent = `${placed}社をピン留め完了`;
+    }
+  }
+
+  // ---- 業種コード → 関連業態マッピング ----
+  const INDUSTRY_BIZ_MAP = {
+    '':  ['すべての業態', 'メーカー（製造業）', '卸売業', '小売業', '商社', '建設・工事業', 'IT・情報通信', 'コンサルティング', '金融・保険', '不動産', '医療・福祉', '飲食・宿泊', '教育・学習支援', 'その他サービス'],
+    'A': ['すべての業態', 'メーカー（製造業）', '卸売業', '小売業', 'その他サービス'],
+    'B': ['すべての業態', 'メーカー（製造業）', '卸売業', 'その他サービス'],
+    'C': ['すべての業態', 'メーカー（製造業）', '卸売業', 'その他サービス'],
+    'D': ['すべての業態', '建設・工事業', 'メーカー（製造業）', '卸売業', 'その他サービス'],
+    'E': ['すべての業態', 'メーカー（製造業）', '卸売業', '商社', 'その他サービス'],
+    'F': ['すべての業態', 'メーカー（製造業）', 'その他サービス'],
+    'G': ['すべての業態', 'IT・情報通信', 'コンサルティング', 'メーカー（製造業）', 'その他サービス'],
+    'H': ['すべての業態', '卸売業', 'その他サービス'],
+    'I': ['すべての業態', '卸売業', '小売業', '商社', 'その他サービス'],
+    'J': ['すべての業態', '金融・保険', 'コンサルティング', 'その他サービス'],
+    'K': ['すべての業態', '不動産', '卸売業', 'その他サービス'],
+    'L': ['すべての業態', 'コンサルティング', 'IT・情報通信', 'メーカー（製造業）', 'その他サービス'],
+    'M': ['すべての業態', '飲食・宿泊', 'その他サービス'],
+    'N': ['すべての業態', '小売業', '飲食・宿泊', 'その他サービス'],
+    'O': ['すべての業態', '教育・学習支援', 'その他サービス'],
+    'P': ['すべての業態', '医療・福祉', 'その他サービス'],
+    'Q': ['すべての業態', 'その他サービス'],
+    'R': ['すべての業態', 'その他サービス'],
+  };
+
+  function onIndustryChange() {
+    const code = document.getElementById('sel-industry').value;
+    const bizSel = document.getElementById('sel-biz-type');
+    const options = INDUSTRY_BIZ_MAP[code] || INDUSTRY_BIZ_MAP[''];
+    const current = bizSel.value;
+    bizSel.innerHTML = '';
+    options.forEach(opt => {
+      const el = document.createElement('option');
+      el.value = opt === 'すべての業態' ? '' : opt;
+      el.textContent = opt;
+      if (el.value === current) el.selected = true;
+      bizSel.appendChild(el);
+    });
+  }
+
+  function clearFilters() {
+    document.getElementById('sel-industry').value = '';
+    onIndustryChange();
+    document.getElementById('sel-area').value = '';
+    document.getElementById('sel-capital-from').value = '';
+    document.getElementById('sel-capital-to').value = '';
+    document.getElementById('inp-keyword').selectedIndex = 0;
+    document.getElementById('inp-keyword-free').value = '';
+    document.getElementById('chk-exclude-public').checked = true;
+    document.getElementById('chk-exclude-no-capital').checked = false;
+  }
+</script>
+</body>
+</html>

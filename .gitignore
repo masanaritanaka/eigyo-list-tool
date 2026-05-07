@@ -1,0 +1,38 @@
+# APIキー・シークレット（絶対にコミットしないこと）
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+*.spec
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# エディタ
+.claude/
+.vscode/
+.idea/
+
+# バイナリ・配布物
+*.zip
+*.exe
+*.app
+*.dmg
+*.pdf
+営業リスト作成ツール/
+ZIP/
+Windows用/
+営業リスト作成君
+
+# 仮想環境
+venv/
+.venv/
+env/

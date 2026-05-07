@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>初回セットアップ | 営業リスト作成ツール</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --accent: #10b981;
+      --bg: #f0f4ff;
+      --card-bg: #ffffff;
+      --text-main: #111827;
+      --text-muted: #6b7280;
+      --border: #e5e7eb;
+    }
+    body {
+      background: var(--bg);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Hiragino Sans", "Meiryo", sans-serif;
+      padding: 2rem 1rem;
+    }
+    .setup-card {
+      background: var(--card-bg);
+      border-radius: 20px;
+      box-shadow: 0 8px 40px rgba(37,99,235,.12);
+      max-width: 560px;
+      width: 100%;
+      padding: 3rem 2.5rem;
+    }
+    .logo-area {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+    .logo-icon {
+      width: 72px;
+      height: 72px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      border-radius: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 1rem;
+    }
+    .logo-icon svg { width:40px; height:40px; fill:#fff; }
+    .setup-title {
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: var(--text-main);
+      margin-bottom: .3rem;
+    }
+    .setup-subtitle {
+      color: var(--text-muted);
+      font-size: .93rem;
+    }
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: .4rem;
+      background: #eff6ff;
+      color: var(--primary);
+      font-size: .78rem;
+      font-weight: 700;
+      border-radius: 30px;
+      padding: .25rem .75rem;
+      margin-bottom: 1.4rem;
+      letter-spacing: .05em;
+    }
+    .form-label {
+      font-weight: 700;
+      font-size: .88rem;
+      color: var(--text-main);
+      margin-bottom: .35rem;
+    }
+    .field-hint {
+      font-size: .8rem;
+      color: var(--text-muted);
+      margin-top: .3rem;
+      margin-bottom: 0;
+    }
+    .form-control {
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      font-size: .93rem;
+      padding: .6rem 1rem;
+      transition: border-color .2s;
+    }
+    .form-control:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+    }
+    .optional-badge {
+      display: inline-block;
+      background: #f3f4f6;
+      color: #9ca3af;
+      font-size: .7rem;
+      font-weight: 700;
+      border-radius: 4px;
+      padding: .05rem .35rem;
+      margin-left: .4rem;
+      vertical-align: middle;
+    }
+    .btn-setup {
+      background: linear-gradient(135deg, var(--primary), #3b82f6);
+      color: #fff;
+      font-weight: 800;
+      font-size: 1rem;
+      border-radius: 12px;
+      border: none;
+      padding: .85rem 2rem;
+      width: 100%;
+      margin-top: .5rem;
+      letter-spacing: .04em;
+      transition: opacity .2s, transform .15s;
+      box-shadow: 0 4px 16px rgba(37,99,235,.25);
+    }
+    .btn-setup:hover { opacity:.9; transform:translateY(-1px); }
+    .btn-setup:disabled { opacity:.6; transform:none; cursor:not-allowed; }
+    .divider { border-top: 1px solid var(--border); margin: 1.8rem 0; }
+    .info-block {
+      background: #f8fafc;
+      border-left: 4px solid var(--primary);
+      border-radius: 8px;
+      padding: .85rem 1.1rem;
+      font-size: .83rem;
+      color: #374151;
+      margin-bottom: 1.2rem;
+    }
+    .info-block strong { color: var(--primary); }
+    #result-area { display:none; }
+    .success-box {
+      background: #ecfdf5;
+      border: 1.5px solid #6ee7b7;
+      border-radius: 12px;
+      padding: 1.2rem 1.5rem;
+      text-align: center;
+      color: #065f46;
+    }
+    .success-box .icon { font-size: 2.5rem; }
+    .success-box h4 { font-weight: 800; margin: .5rem 0 .3rem; }
+    .error-box {
+      background: #fef2f2;
+      border: 1.5px solid #fca5a5;
+      border-radius: 12px;
+      padding: 1rem 1.2rem;
+      color: #991b1b;
+      font-size: .88rem;
+    }
+    .goto-btn {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      font-size: 1rem;
+      border-radius: 12px;
+      border: none;
+      padding: .8rem 2rem;
+      width: 100%;
+      margin-top: 1rem;
+      transition: opacity .2s;
+      box-shadow: 0 4px 16px rgba(16,185,129,.25);
+    }
+    .goto-btn:hover { opacity:.9; }
+  </style>
+</head>
+<body>
+<div class="setup-card">
+  <div class="logo-area">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 3c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm7 13H5v-.23c0-.62.28-1.2.76-1.58C7.47 15.82 9.64 15 12 15s4.53.82 6.24 2.19c.48.38.76.97.76 1.58V19z"/>
+      </svg>
+    </div>
+    <div class="setup-title">営業リスト作成ツール</div>
+    <div class="setup-subtitle">はじめての起動 — APIキーを設定してください</div>
+  </div>
+
+  <div id="form-area">
+    <div class="step-badge">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+      初回のみ・1分で完了します
+    </div>
+
+    <div class="info-block">
+      <strong>gBizINFO APIトークン</strong>は<strong>必須</strong>です。<br>
+      取得方法: <a href="https://info.gbiz.go.jp/" target="_blank">info.gbiz.go.jp</a> →「APIアクセストークン発行」<br>
+      ※登録・利用は完全無料
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label" for="gbiz-token">
+        gBizINFO APIトークン <span style="color:#ef4444">*</span>
+      </label>
+      <input type="text" id="gbiz-token" class="form-control" placeholder="例: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx">
+      <p class="field-hint">gBizINFOで発行した32文字のトークンを貼り付けてください</p>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="info-block">
+      <strong>Google Maps APIキー</strong><span class="optional-badge">任意</span><br>
+      設定すると電話番号・公式URLの自動取得が可能になります。<br>
+      取得方法: <a href="https://console.cloud.google.com/" target="_blank">Google Cloud Console</a> → Places API を有効化
+    </div>
+
+    <div class="mb-4">
+      <label class="form-label" for="gmaps-key">
+        Google Maps APIキー <span class="optional-badge">後で設定可</span>
+      </label>
+      <input type="text" id="gmaps-key" class="form-control" placeholder="例: AIzaSy...（空欄でも起動できます）">
+      <p class="field-hint">空欄のままでも基本機能は使えます</p>
+    </div>
+
+    <button class="btn-setup" id="save-btn" onclick="saveKeys()">
+      設定を保存してツールを開く →
+    </button>
+    <div id="error-area" class="error-box mt-3" style="display:none"></div>
+  </div>
+
+  <div id="result-area">
+    <div class="success-box">
+      <div class="icon">✅</div>
+      <h4>設定が完了しました！</h4>
+      <p style="font-size:.9rem;margin:0">APIキーを保存しました。<br>次回からこの画面は表示されません。</p>
+    </div>
+    <button class="goto-btn" onclick="location.href='/'">
+      営業リスト作成ツールを開く →
+    </button>
+  </div>
+</div>
+
+<script>
+async function saveKeys() {
+  const btn = document.getElementById('save-btn');
+  const errArea = document.getElementById('error-area');
+  const gbiz = document.getElementById('gbiz-token').value.trim();
+  const gmaps = document.getElementById('gmaps-key').value.trim();
+
+  errArea.style.display = 'none';
+  if (!gbiz) {
+    errArea.textContent = 'gBizINFO APIトークンを入力してください。';
+    errArea.style.display = 'block';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = '保存中...';
+
+  try {
+    const res = await fetch('/api/save-keys', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({gbiz_token: gbiz, gmaps_key: gmaps})
+    });
+    const data = await res.json();
+    if (data.success) {
+      document.getElementById('form-area').style.display = 'none';
+      document.getElementById('result-area').style.display = 'block';
+    } else {
+      errArea.textContent = 'エラー: ' + (data.error || '保存に失敗しました');
+      errArea.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = '設定を保存してツールを開く →';
+    }
+  } catch (e) {
+    errArea.textContent = '通信エラーが発生しました。アプリが起動中か確認してください。';
+    errArea.style.display = 'block';
+    btn.disabled = false;
+    btn.textContent = '設定を保存してツールを開く →';
+  }
+}
+</script>
+</body>
+</html>
