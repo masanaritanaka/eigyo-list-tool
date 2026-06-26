@@ -1,87 +1,40 @@
 # 営業リスト作成ツール
 
-gBizINFO APIを使って法人情報を検索し、Webサイトのスクレイピング・Google Mapsによる連絡先補完を行う営業リスト作成ツールです。
+## 課題
+法人営業でターゲット企業の連絡先（電話・メール・SNS）を一社ずつ手作業で調べるのは非効率で、数十社規模になると現実的でない。
 
-## 機能
+## 解決
+gBizINFO API で法人情報を検索し、Webスクレイピング・Google Maps Places API で連絡先や SNS を自動補完する営業リスト作成ツールを構築。業種・エリア・資本金で絞り込み、最大150社の詳細情報を並列取得してCSVエクスポートできる。
 
-- 業種・エリア・資本金・キーワードで法人を絞り込み検索
-- 電話番号・メールアドレス・SNSアカウントを自動収集
-- 採用情報の有無を検出
-- CSV形式でエクスポート
+## 技術構成
+- **Backend**: Python / Flask
+- **法人検索**: gBizINFO API（業種・エリア・資本金フィルタ、最大3ページ並列取得）
+- **連絡先補完**: Google Maps Places API（電話番号・座標）、DuckDuckGo 検索（公式URL特定）
+- **Webスクレイピング**: BeautifulSoup / lxml
+  - 電話番号: `tel:` リンク優先 → テキスト正規表現フォールバック
+  - メール: `mailto:` リンク → 正規表現 → コンタクト/会社概要ページ巡回 → PDF内テキスト抽出
+  - メール信頼度判定: ノイズ除外（Sentry ID・フリーメール等）、ドメイン不一致検出
+  - SNS: Twitter / Facebook / Instagram / TikTok / LINE / YouTube / LinkedIn 自動抽出
+  - 採用ページ検出: リンクテキスト・共通パスの HEAD リクエストで判定
+  - robots.txt 遵守（ドメイン単位キャッシュ）
+- **並列処理**: ThreadPoolExecutor（詳細取得20並列、連絡先補完8並列）
+- **リアルタイム通知**: Server-Sent Events（処理進捗をストリーミング）
+- **エクスポート**: CSV（UTF-8 BOM付き、Excel対応）
+- **デスクトップ配布**: PyInstaller ランチャー対応（非エンジニア向け）
+- **フロントエンド**: Bootstrap 5 / DataTables / Google Maps JavaScript API
 
-## 必要なAPIキー
-
-このツールを使うには以下のAPIキーを自分で取得してください。
-
-### 1. gBizINFO APIトークン（必須）
-
-1. [gBizINFO](https://info.gbiz.go.jp/) にアクセス
-2. 「APIアクセストークン発行」からトークンを取得（無料・要登録）
-
-### 2. Google Maps Places API キー（任意）
-
-電話番号・座標の自動取得に使用します。なくても動作しますが精度が下がります。
-
-1. [Google Cloud Console](https://console.cloud.google.com/) にアクセス
-2. プロジェクトを作成し **Places API** を有効化
-3. 「APIとサービス」→「認証情報」からAPIキーを作成
-
-## セットアップ
-
-### 1. リポジトリをクローン
+## 使い方
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/eigyo-list-tool.git
+git clone https://github.com/masanaritanaka/eigyo-list-tool.git
 cd eigyo-list-tool
-```
-
-### 2. 依存パッケージをインストール
-
-```bash
 pip install -r requirements.txt
-```
-
-### 3. 環境変数を設定
-
-`.env.example` をコピーして `.env` を作成し、取得したAPIキーを貼り付けます。
-
-```bash
 cp .env.example .env
-```
-
-`.env` を編集：
-
-```
-GBIZ_API_TOKEN=取得したトークンをここに貼り付け
-GOOGLE_MAPS_API_KEY=取得したAPIキーをここに貼り付け（任意）
-```
-
-### 4. 起動
-
-```bash
+# .env に gBizINFO APIトークン（必須）と Google Maps APIキー（任意）を設定
 python app.py
 ```
 
-ブラウザで http://127.0.0.1:8080 が自動的に開きます。
+ブラウザで `http://127.0.0.1:8080` が自動で開きます。APIキー未設定時はセットアップ画面に遷移します。
 
-APIキー未設定の場合はセットアップ画面（`/setup`）に遷移します。
-
-## ファイル構成
-
-```
-├── app.py              # Flaskアプリ本体
-├── email_finder.py     # メールアドレス探索モジュール
-├── launcher.py         # PyInstallerビルド用ランチャー
-├── templates/
-│   ├── index.html      # メイン画面
-│   └── setup.html      # APIキー設定画面
-├── requirements.txt    # 依存パッケージ
-├── .env.example        # 環境変数テンプレート
-└── .gitignore
-```
-
-## 注意事項
-
-- `.env` ファイルはGitで管理されません。APIキーを他人と共有しないでください。
-- gBizINFO APIの利用規約に従って使用してください。
-- スクレイピングは各Webサイトの利用規約を確認した上でご利用ください。
+---
+開発: Nekko Lab（Ryu / masanaritanaka）
